@@ -1,4 +1,4 @@
-import { handleCancel, handlePrepare } from './request';
+import { handleCancel } from './request';
 
 const sw = globalThis as unknown as ServiceWorkerGlobalScope;
 
@@ -11,14 +11,6 @@ function sendAck(client: Client, requestId: string) {
     requestId,
   });
 }
-
-/**
- * Handle 'prepare' request: prepare SW to track this request for cancelation
- */
-const handlePrepareRequest = (client: Client, url: URL, requestId: string) => {
-  sendAck(client, requestId);
-  handlePrepare(url);
-};
 
 /**
  * Handle 'cancel' request: cancel a pending request
@@ -46,11 +38,6 @@ export const installMessageListener = () => {
     }
 
     switch (event.data.type) {
-      case 'prepare': {
-        handlePrepareRequest(client, url, requestId);
-        break;
-      }
-
       case 'cancel': {
         handleCancelRequest(client, url, requestId);
         break;

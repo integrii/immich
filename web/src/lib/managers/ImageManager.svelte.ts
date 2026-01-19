@@ -1,5 +1,5 @@
 import { getAssetUrlForKind, ImageKinds, type ImageKind } from '$lib/utils';
-import { cancelImageUrl, prepareImageUrl } from '$lib/utils/sw-messaging';
+import { cancelImageUrl } from '$lib/utils/sw-messaging';
 import { type AssetResponseDto } from '@immich/sdk';
 
 class ImageManager {
@@ -18,19 +18,6 @@ class ImageManager {
       return promise.catch(() => void 0);
     }
     return promise;
-  }
-
-  async prepareImageUrl(url: string | undefined) {
-    if (!url) {
-      return;
-    }
-
-    return this.#prepareImageUrl(url);
-  }
-
-  // Prepare a url for cancelation - call this before requesting an image in order to be able to cancel it
-  async #prepareImageUrl(url: string) {
-    await prepareImageUrl(url);
   }
 
   async #executePreloadAndWait(url: string): Promise<void> {

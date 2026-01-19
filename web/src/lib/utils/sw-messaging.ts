@@ -22,10 +22,3 @@ export function cancelImageUrl(url: string | undefined | null) {
   }
   void messenger.send('cancel', { url });
 }
-
-export async function prepareImageUrl(url: string | undefined | null) {
-  if (!isValidSwContext(url)) {
-    return;
-  }
-  await messenger.send('prepare', { url });
-}

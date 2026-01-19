@@ -1,3 +1,4 @@
+import type { LoadImageFunction } from '$lib/actions/image-loader.svelte';
 import { imageManager } from '$lib/managers/ImageManager.svelte';
 import { getAssetUrl, getAssetUrlForKind } from '$lib/utils';
 import { type AssetResponseDto, type SharedLinkResponseDto } from '@immich/sdk';
@@ -20,6 +21,9 @@ export interface ImageLoaderState {
   originalUrl?: string;
   quality: ImageQuality;
   hasError: boolean;
+  thumbnailImage: ImageStatus;
+  previewImage: ImageStatus;
+  originalImage: ImageStatus;
 }
 enum ImageStatus {
   Unloaded = 'Unloaded',
@@ -36,36 +40,55 @@ export class AdaptiveImageLoader {
   private state = $state<ImageLoaderState>({
     quality: 'basic',
     hasError: false,
-    thumbnailUrl: undefined,
+    thumbnailImage: ImageStatus.Unloaded,
+    previewImage: ImageStatus.Unloaded,
+    originalImage: ImageStatus.Unloaded,
   });
 
-  private readonly currentZoomFn: () => number;
+  private readonly currentZoomFn?: () => number;
   private readonly onImageReady?: () => void;
   private readonly onError?: () => void;
-  private readonly thumbnailUrl: string;
-  private readonly previewUrl: string | undefined;
-  private readonly originalUrl: string | undefined;
-  private thumbnailImage = ImageStatus.Unloaded;
-  private previewImage = ImageStatus.Unloaded;
-  private originalImage = ImageStatus.Unloaded;
-
+  private readonly imageLoader?: LoadImageFunction;
+  private readonly destroyFunctions: (() => void)[] = [];
+  readonly thumbnailUrl: string;
+  readonly previewUrl: string;
+  readonly originalUrl: string;
+  asset: AssetResponseDto;
   constructor(
     asset: AssetResponseDto,
     sharedLink: SharedLinkResponseDto | undefined,
-    callbacks: {
+    callbacks?: {
       currentZoomFn: () => number;
       onImageReady?: () => void;
       onError?: () => void;
     },
+    imageLoader?: LoadImageFunction,
   ) {
-    this.currentZoomFn = callbacks.currentZoomFn;
-    this.onImageReady = callbacks.onImageReady;
-    this.onError = callbacks.onError;
+    this.asset = asset;
+    this.currentZoomFn = callbacks?.currentZoomFn;
+    this.onImageReady = callbacks?.onImageReady;
+    this.onError = callbacks?.onError;
+    this.imageLoader = imageLoader;
 
     this.thumbnailUrl = getAssetUrlForKind(asset, 'thumbnail');
     this.previewUrl = getAssetUrl({ asset, sharedLink });
     this.originalUrl = getAssetUrl({ asset, sharedLink, forceOriginal: true });
     this.state.thumbnailUrl = this.thumbnailUrl;
+  }
+
+  start() {
+    if (!this.imageLoader) {
+      throw new Error('Start requires imageLoader to be specified');
+    }
+    this.destroyFunctions.push(
+      this.imageLoader(
+        this.thumbnailUrl,
+        {},
+        () => this.onThumbnailLoad(),
+        () => this.onThumbnailError(),
+        () => this.onThumbnailStart(),
+      ),
+    );
   }
 
   get adaptiveLoaderState(): ImageLoaderState {
@@ -78,19 +101,19 @@ export class AdaptiveImageLoader {
 
   onThumbnailLoad() {
     this.state.quality = 'thumbnail';
-    this.thumbnailImage = ImageStatus.Success;
+    this.state.thumbnailImage = ImageStatus.Success;
     this.onImageReady?.();
     this.triggerMainImage();
   }
 
   onThumbnailError() {
     this.state.thumbnailUrl = undefined;
-    this.thumbnailImage = ImageStatus.Error;
+    this.state.thumbnailImage = ImageStatus.Error;
     this.triggerMainImage();
   }
 
   triggerMainImage() {
-    const wantsOriginal = this.currentZoomFn?.() > 1;
+    const wantsOriginal = (this.currentZoomFn?.() ?? 1) > 1;
     return wantsOriginal ? this.triggerOriginal() : this.triggerPreview();
   }
 
@@ -101,6 +124,17 @@ export class AdaptiveImageLoader {
       return false;
     }
     this.state.previewUrl = this.previewUrl;
+    if (this.imageLoader) {
+      this.destroyFunctions.push(
+        this.imageLoader(
+          this.previewUrl,
+          {},
+          () => this.onPreviewLoad(),
+          () => this.onPreviewError(),
+          () => this.onPreviewStart(),
+        ),
+      );
+    }
   }
 
   onPreviewStart() {
@@ -109,12 +143,12 @@ export class AdaptiveImageLoader {
 
   onPreviewLoad() {
     this.state.quality = 'preview';
-    this.previewImage = ImageStatus.Success;
+    this.state.previewImage = ImageStatus.Success;
     this.onImageReady?.();
   }
 
   onPreviewError() {
-    this.previewImage = ImageStatus.Error;
+    this.state.previewImage = ImageStatus.Error;
     this.state.previewUrl = undefined;
     // TODO: maybe try original, but only if preview's error isnt due to cancelation
   }
@@ -125,6 +159,18 @@ export class AdaptiveImageLoader {
       return false;
     }
     this.state.originalUrl = this.originalUrl;
+
+    if (this.imageLoader) {
+      this.destroyFunctions.push(
+        this.imageLoader(
+          this.originalUrl,
+          {},
+          () => this.onOriginalLoad(),
+          () => this.onOriginalError(),
+          () => this.onOriginalStart(),
+        ),
+      );
+    }
   }
 
   onOriginalStart() {
@@ -133,16 +179,22 @@ export class AdaptiveImageLoader {
 
   onOriginalLoad() {
     this.state.quality = 'original';
-    this.originalImage = ImageStatus.Success;
+    this.state.originalImage = ImageStatus.Success;
     this.onImageReady?.();
   }
 
   onOriginalError() {
-    this.originalImage = ImageStatus.Error;
+    this.state.originalImage = ImageStatus.Error;
     this.state.originalUrl = undefined;
   }
 
   destroy(): void {
+    if (this.imageLoader) {
+      for (const destroy of this.destroyFunctions) {
+        destroy();
+      }
+      return;
+    }
     imageManager.cancelPreloadUrl(this.thumbnailUrl);
     imageManager.cancelPreloadUrl(this.previewUrl);
     imageManager.cancelPreloadUrl(this.originalUrl);

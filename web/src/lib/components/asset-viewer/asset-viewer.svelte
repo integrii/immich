@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { focusTrap } from '$lib/actions/focus-trap';
+  import { loadImage } from '$lib/actions/image-loader.svelte';
   import type { Action, OnAction, PreAction } from '$lib/components/asset-viewer/actions/action';
   import NextAssetAction from '$lib/components/asset-viewer/actions/next-asset-action.svelte';
   import PreviousAssetAction from '$lib/components/asset-viewer/actions/previous-asset-action.svelte';
@@ -12,7 +13,6 @@
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { editManager, EditToolType } from '$lib/managers/edit/edit-manager.svelte';
   import { eventManager } from '$lib/managers/event-manager.svelte';
-  import { imageManager } from '$lib/managers/ImageManager.svelte';
   import { Route } from '$lib/route';
   import { assetViewingStore } from '$lib/stores/asset-viewing.store';
   import { ocrManager } from '$lib/stores/ocr.svelte';
@@ -21,6 +21,7 @@
   import { user } from '$lib/stores/user.store';
   import { getAssetJobMessage, getSharedLink, handlePromiseError } from '$lib/utils';
   import type { OnUndoDelete } from '$lib/utils/actions';
+  import { AdaptiveImageLoader } from '$lib/utils/adaptive-image-loader.svelte';
   import { navigateToAsset } from '$lib/utils/asset-utils';
   import { handleError } from '$lib/utils/handle-error';
   import { InvocationTracker } from '$lib/utils/invocationTracker';
@@ -133,9 +134,12 @@
       stack = null;
     }
 
-    untrack(() => {
-      void imageManager.preload(stack?.assets[1], 'thumbnail');
-    });
+    if (stack?.assets[1]) {
+      untrack(() => {
+        const loader = new AdaptiveImageLoader(stack!.assets[1], undefined, undefined, loadImage);
+        loader.start();
+      });
+    }
   };
 
   const handleFavorite = async () => {
@@ -176,12 +180,9 @@
 
   onDestroy(() => {
     activityManager.reset();
-    if (cursor.nextAsset) {
-      imageManager.cancel(cursor.nextAsset, 'all');
-    }
-    if (cursor.previousAsset) {
-      imageManager.cancel(cursor.previousAsset, 'all');
-    }
+
+    destroyNextPreloader();
+    destroyPreviousPreloader();
   });
 
   const closeViewer = () => {
@@ -197,36 +198,60 @@
     isShowEditor = false;
   };
 
-  const cancelPreloadsBeforeNavigation = (direction: 'previous' | 'next') => {
-    const assetToCancel = direction === 'next' ? cursor.previousAsset : cursor.nextAsset;
-    if (!assetToCancel) {
+  let nextPreloader: AdaptiveImageLoader | undefined;
+  let previousPreloader: AdaptiveImageLoader | undefined;
+
+  const startPreloader = (asset: AssetResponseDto | undefined) => {
+    if (!asset) {
       return;
     }
+    const loader = new AdaptiveImageLoader(asset, undefined, undefined, loadImage);
+    loader.start();
+    return loader;
+  };
 
-    imageManager.cancel(assetToCancel, 'all');
+  const destroyPreviousPreloader = () => {
+    previousPreloader?.destroy();
+    previousPreloader = undefined;
+  };
+
+  const destroyNextPreloader = () => {
+    nextPreloader?.destroy();
+    nextPreloader = undefined;
+  };
+
+  const cancelPreloadsBeforeNavigation = (direction: 'previous' | 'next') => {
+    if (direction === 'next') {
+      destroyPreviousPreloader();
+      return;
+    }
+    destroyNextPreloader();
   };
 
   const updatePreloadsAfterNavigation = (oldCursor: AssetCursor, newCursor: AssetCursor) => {
     const movedForward = newCursor.current.id === oldCursor.nextAsset?.id;
     const movedBackward = newCursor.current.id === oldCursor.previousAsset?.id;
 
+    const shouldDestroyPrevious = movedForward || !movedBackward;
+    const shouldDestroyNext = movedBackward || !movedForward;
+
+    if (shouldDestroyPrevious) {
+      destroyPreviousPreloader();
+    }
+
+    if (shouldDestroyNext) {
+      destroyNextPreloader();
+    }
+
     if (movedForward) {
-      imageManager.cancel(oldCursor.previousAsset, 'all');
-      void imageManager.preload(newCursor.nextAsset, 'thumbnail');
-      return;
+      nextPreloader = startPreloader(newCursor.nextAsset);
+    } else if (movedBackward) {
+      previousPreloader = startPreloader(newCursor.previousAsset);
+    } else {
+      // Non-adjacent navigation (e.g., slideshow random)
+      previousPreloader = startPreloader(newCursor.previousAsset);
+      nextPreloader = startPreloader(newCursor.nextAsset);
     }
-
-    if (movedBackward) {
-      imageManager.cancel(oldCursor.nextAsset, 'all');
-      void imageManager.preload(newCursor.previousAsset, 'thumbnail');
-      return;
-    }
-
-    // For thoroughness: navigated to non-adjacent asset (e.g., slideshow random)
-    imageManager.cancel(oldCursor.nextAsset, 'all');
-    imageManager.cancel(oldCursor.previousAsset, 'all');
-    void imageManager.preload(newCursor.nextAsset, 'thumbnail');
-    void imageManager.preload(newCursor.previousAsset, 'thumbnail');
   };
 
   const tracker = new InvocationTracker();
@@ -420,10 +445,18 @@
     if (cursor.current.id === lastCursor?.current.id) {
       return;
     }
-
     if (lastCursor) {
       // After navigation completes, reconcile preloads with full state information
       updatePreloadsAfterNavigation(lastCursor, cursor);
+    }
+    if (!lastCursor && cursor) {
+      // "first time" load, start preloads
+      if (cursor.nextAsset) {
+        nextPreloader = startPreloader(cursor.nextAsset);
+      }
+      if (cursor.previousAsset) {
+        previousPreloader = startPreloader(cursor.previousAsset);
+      }
     }
     lastCursor = cursor;
   });

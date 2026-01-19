@@ -144,7 +144,7 @@
       onLoad: () => adaptiveImageLoader.onThumbnailLoad(),
       onError: () => adaptiveImageLoader.onThumbnailError(),
       onElementCreated: (el) => (thumbnailElement = el),
-      imgClass: ['absolute h-full', 'w-full', !thumbnailUrl && 'hidden'],
+      imgClass: ['absolute h-full', 'w-full'],
       alt: '',
       role: 'presentation',
       dataAttributes: {
@@ -183,7 +183,7 @@
           onLoad: () => adaptiveImageLoader.onPreviewLoad(),
           onError: () => adaptiveImageLoader.onPreviewError(),
           onElementCreated: (el) => (previewElement = el),
-          imgClass: ['h-full', 'w-full', { imageClass }, !previewUrl && 'hidden'],
+          imgClass: ['h-full', 'w-full', { imageClass }],
           alt: imageAltText,
           draggable: false,
           dataAttributes: {
@@ -209,7 +209,7 @@
           onLoad: () => adaptiveImageLoader.onOriginalLoad(),
           onError: () => adaptiveImageLoader.onOriginalError(),
           onElementCreated: (el) => (originalElement = el),
-          imgClass: ['h-full', 'w-full', { imageClass }, !originalUrl && 'hidden'],
+          imgClass: ['h-full', 'w-full', { imageClass }],
           alt: imageAltText,
           draggable: false,
           dataAttributes: {
