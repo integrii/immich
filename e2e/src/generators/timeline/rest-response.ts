@@ -333,6 +333,7 @@ export function toAssetResponseDto(asset: MockTimelineAsset, owner?: UserRespons
     isFavorite: asset.isFavorite,
     isArchived: false,
     isTrashed: asset.isTrashed,
+    isEdited: false,
     visibility: asset.visibility,
     duration: asset.duration || '0:00:00.00000',
     exifInfo,
